@@ -44,7 +44,17 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 `);
 
-export const DEFAULT_SETTINGS = { sound: true, vibrate: true, silent: false, hc: false, big: false };
+// Migration: older databases have no name column.
+if (!db.prepare(`PRAGMA table_info(users)`).all().some((c) => c.name === 'name')) {
+  db.exec(`ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''`);
+}
+// Migration: laptop board tile sizes { [taskId]: { c: cols, r: rows } }
+if (!db.prepare(`PRAGMA table_info(users)`).all().some((c) => c.name === 'layout')) {
+  db.exec(`ALTER TABLE users ADD COLUMN layout TEXT NOT NULL DEFAULT '{}'`);
+}
+
+export const DEFAULT_SETTINGS = { sound: true, vibrate: true, silent: false, hc: false, big: false, theme: 'light' };
+export const THEMES = ['light', 'dark', 'glass'];
 
 /** SQLite row -> API object */
 export function toTask(r) {
