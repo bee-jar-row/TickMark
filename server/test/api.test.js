@@ -59,9 +59,16 @@ test('scheduler alerts once when start-by passes, and re-arms after an edit', as
 });
 
 test('settings and manual order are saved', async () => {
-  await call('PUT', '/me/settings', { silent: true });
+  assert.equal((await call('PUT', '/me/settings', { theme: 'neon' })).status, 400);
+  await call('PUT', '/me/settings', { silent: true, theme: 'glass' });
   await call('PUT', '/me/order', { order: ['a', 'b'] });
+  await call('PUT', '/me/name', { name: '  Ben  ' });
+  assert.equal((await call('PUT', '/me/layout', { tiles: { a: { x: 0, y: 1, c: 1, r: 3 } } })).status, 400); // past row 3
+  await call('PUT', '/me/layout', { tiles: { a: { x: 5, y: 1, c: 2, r: 2 } } });
   const me = await call('GET', '/me');
+  assert.equal(me.body.name, 'Ben');
+  assert.deepEqual(me.body.layout.tiles.a, { x: 5, y: 1, c: 2, r: 2 });
   assert.equal(me.body.settings.silent, true);
+  assert.equal(me.body.settings.theme, 'glass');
   assert.deepEqual(me.body.manualOrder, ['a', 'b']);
 });

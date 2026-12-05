@@ -3,7 +3,7 @@ import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, toTask, ensureUser, DEFAULT_SETTINGS } from './db.js';
+import { db, toTask, ensureUser, DEFAULT_SETTINGS, THEMES } from './db.js';
 import { publicKey, saveSubscription, removeSubscription, sendToUser } from './push.js';
 import { CLIENT_DIST, CORS_ORIGIN } from './config.js';
 import { HOUR } from '../../shared/priority.js';
@@ -95,16 +95,47 @@ export function createApp() {
   api.get('/me', (req, res) => {
     res.json({
       id: req.user.id,
-      settings: { ...DEFAULT_SETTINGS, ...JSON.parse(req.user.settings) },
+      name: req.user.name || '',
+      layout: JSON.parse(req.user.layout || '{}'),
+      settings: (() => {
+        const saved = JSON.parse(req.user.settings);
+        if (saved.dark && !saved.theme) saved.theme = 'dark'; // older saved setting
+        delete saved.dark;
+        return { ...DEFAULT_SETTINGS, ...saved };
+      })(),
       manualOrder: JSON.parse(req.user.manual_order),
     });
   });
 
   api.put('/me/settings', (req, res) => {
     const s = { ...DEFAULT_SETTINGS };
-    for (const k of Object.keys(DEFAULT_SETTINGS)) if (k in req.body) s[k] = !!req.body[k];
+    for (const k of Object.keys(DEFAULT_SETTINGS)) {
+      if (!(k in req.body)) continue;
+      if (k === 'theme') { if (!THEMES.includes(req.body.theme)) throw new HttpError(400, `theme must be ${THEMES.join(', ')}`); s.theme = req.body.theme; }
+      else s[k] = !!req.body[k];
+    }
     db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(s), req.user.id);
     res.json(s);
+  });
+
+  api.put('/me/name', (req, res) => {
+    const name = String(req.body.name ?? '').trim().slice(0, 40);
+    db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+    res.json({ name });
+  });
+
+  // Laptop board: where each tile sits. x = column (0+), y = row (0–2), c × r = size (1–3 each), y + r ≤ 3
+  api.put('/me/layout', (req, res) => {
+    const out = {};
+    const tiles = req.body?.tiles && typeof req.body.tiles === 'object' ? req.body.tiles : {};
+    for (const [id, v] of Object.entries(tiles).slice(0, 500)) {
+      const [x, y, c, r] = ['x', 'y', 'c', 'r'].map((k) => Math.round(Number(v?.[k])));
+      const ok = /^[A-Za-z0-9-]{1,64}$/.test(id) && x >= 0 && x <= 99 && y >= 0 && c >= 1 && c <= 3 && r >= 1 && r <= 3 && y + r <= 3;
+      if (!ok) throw new HttpError(400, 'tile must be x 0–99, y 0–2, 1–3 columns × 1–3 rows, inside 3 rows');
+      out[id] = { x, y, c, r };
+    }
+    db.prepare('UPDATE users SET layout = ? WHERE id = ?').run(JSON.stringify({ tiles: out }), req.user.id);
+    res.json({ tiles: out });
   });
 
   api.put('/me/order', (req, res) => {
